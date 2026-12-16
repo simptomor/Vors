@@ -1,0 +1,17 @@
+/Vors*.exe
+/build/
+/bin/
+/obj/
+/.vs/
+*.pdb
+*.user
+*.tmp
+*.bak
+*.log
+.env
+.env.*
+*.key
+*.pfx
+*.pem
+Thumbs.db
+Desktop.ini
