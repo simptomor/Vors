@@ -15,13 +15,18 @@ using Forms = System.Windows.Forms;
 
 namespace Vors
 {
-    internal enum Section { Volume, Brightness, Capture, Pocket, Shortcuts, Empty, Editor }
+    internal enum Section { Volume, Brightness, Capture, Pocket, Shortcuts, Empty, Editor, Widgets }
 
     internal partial class MainWindow : Window
     {
         private const int PanelWidth = 418;
         private const int PanelHeight = 342;
-        private const int PocketHeight = 408;
+        private static int SectionHeight(Section value)
+        {
+            if (value == Section.Widgets) return 584;
+            return value == Section.Pocket ? 408 : PanelHeight;
+        }
+
         private readonly DispatcherTimer audioTimer;
         private readonly DispatcherTimer brightnessTimer;
         private readonly SemaphoreSlim brightnessGate = new SemaphoreSlim(1, 1);
@@ -177,7 +182,7 @@ namespace Vors
             var monitor = Native.MonitorFromPoint(pointer, 2);
             uint dpiX, dpiY;
             if (Native.GetDpiForMonitor(monitor, 0, out dpiX, out dpiY) != 0) dpiX = dpiY = 96;
-            int targetHeight = section == Section.Pocket ? PocketHeight : PanelHeight;
+            int targetHeight = SectionHeight(section);
             Height = Math.Min(targetHeight, Math.Max(1, bounds.Height * 96.0 / dpiY - 24));
             int padX = (int)Math.Round(dpiX / 8.0);
             int padY = (int)Math.Round(dpiY / 8.0);
@@ -194,6 +199,7 @@ namespace Vors
         private void HidePanel()
         {
             audioTimer.Stop();
+            LowerWidgets();
             Hide();
         }
 
@@ -210,11 +216,11 @@ namespace Vors
         private void ShowSection(Section target)
         {
             bool changed = section != target;
-            bool resize = (section == Section.Pocket) != (target == Section.Pocket);
+            bool resize = SectionHeight(section) != SectionHeight(target);
             if (target == Section.Shortcuts && section != Section.Shortcuts) previousSection = section;
             if (section == Section.Brightness && target != section) CommitBrightness();
             section = target;
-            Title = target == Section.Pocket ? "Vors · Карман" : "Vors";
+            Title = target == Section.Widgets ? "Vors · Виджеты" : target == Section.Pocket ? "Vors · Карман" : "Vors";
             UpdateSections();
             if (changed && IsVisible) AnimateEntrance(pages[section], 8, 160);
             if (IsVisible && resize) PlacePanel();

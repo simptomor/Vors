@@ -36,7 +36,8 @@ namespace Vors
             new TabDefinition(Section.Brightness, "Яркость", "Sun", 78),
             new TabDefinition(Section.Capture, "Скрин", "Region", 65),
             new TabDefinition(Section.Pocket, "Карман", "Pocket", 75),
-            new TabDefinition(Section.Editor, "Редактор", "Edit", 80)
+            new TabDefinition(Section.Editor, "Редактор", "Edit", 80),
+            new TabDefinition(Section.Widgets, "Виджеты", "Widgets", 81)
         };
 
         private readonly Dictionary<Section, FrameworkElement> pages = new Dictionary<Section, FrameworkElement>();
@@ -143,6 +144,7 @@ namespace Vors
             pages.Add(Section.Capture, BuildCapture());
             pages.Add(Section.Pocket, BuildPocket());
             pages.Add(Section.Editor, BuildEditor());
+            pages.Add(Section.Widgets, BuildWidgets());
             pages.Add(Section.Shortcuts, BuildShortcuts());
             pages.Add(Section.Empty, BuildEmptyPage());
             foreach (var page in pages.Values) pageHost.Children.Add(page);
@@ -365,7 +367,11 @@ namespace Vors
 
         private Grid BuildFooter()
         {
-            var footer = Columns(double.NaN);
+            var footer = Columns(double.NaN, 64);
+            var version = Label("v" + typeof(Program).Assembly.GetName().Version.ToString(3), 11, "Muted");
+            version.HorizontalAlignment = HorizontalAlignment.Right;
+            version.Margin = new Thickness(0, 0, 6, 0);
+            Add(footer, version, 0, 1);
             shortcutButton = MakeButton("Горячие клавиши", () =>
                 ShowSection(section == Section.Shortcuts ? previousSection : Section.Shortcuts));
             shortcutButton.Content = ActionContent("Keyboard", "Горячие клавиши", "Muted");
@@ -382,6 +388,7 @@ namespace Vors
             foreach (var page in pages) page.Value.Visibility = page.Key == section ? Visibility.Visible : Visibility.Collapsed;
             var navigation = (Grid)tabRail.Child;
             bool hasVisibleTab = false;
+            bool compact = TabDefinitions.All(item => preferences.IsVisible(item.Section));
             for (int index = 0; index < TabDefinitions.Length; index++)
             {
                 var definition = TabDefinitions[index];
@@ -389,7 +396,8 @@ namespace Vors
                 bool visible = preferences.IsVisible(definition.Section);
                 hasVisibleTab |= visible;
                 tab.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-                int weight = preferences.TabDisplay == TabDisplay.IconsAndText ? definition.Width : 1;
+                tab.FontSize = compact ? 11 : 12;
+                int weight = compact || preferences.TabDisplay == TabDisplay.IconsAndText ? definition.Width : 1;
                 navigation.ColumnDefinitions[index].Width = visible ? new GridLength(weight, GridUnitType.Star) : new GridLength(0);
                 bool selected = section == definition.Section;
                 string color = selected ? "Accent" : "Muted";
@@ -541,6 +549,13 @@ namespace Vors
 
         private static readonly Dictionary<string, Geometry> Icons = new Dictionary<string, Geometry>
         {
+            { "Widgets", Geometry.Parse("M3,3 H10 V10 H3 Z M14,3 H21 V10 H14 Z M3,14 H10 V21 H3 Z M14,14 H21 V21 H14 Z") },
+            { "Clock", Geometry.Parse("M22,12 A10,10 0 1 1 2,12 A10,10 0 1 1 22,12 M12,6 V12 L16,14") },
+            { "Photo", Geometry.Parse("M2,4 H22 V20 H2 Z M2,16 L8,10 13,15 16,12 22,18 M17,8 A1,1 0 1 1 15,8 A1,1 0 1 1 17,8") },
+            { "Calendar", Geometry.Parse("M3,5 H21 V21 H3 Z M3,10 H21 M8,3 V7 M16,3 V7 M8,15 H10 M14,15 H16") },
+            { "Timer", Geometry.Parse("M20,14 A8,8 0 1 1 4,14 A8,8 0 1 1 20,14 M12,14 L15,10 M9,2 H15 M12,2 V6 M18,8 L20,6") },
+            { "Puzzle", Geometry.Parse("M3,3 H10 V10 H3 Z M14,3 H21 V10 H14 Z M3,14 H10 V21 H3 Z M15,17 H21 M18,14 L15,17 18,20") },
+            { "Crosses", Geometry.Parse("M2,4 L10,12 M10,4 L2,12 M22,15 A5,5 0 1 1 12,15 A5,5 0 1 1 22,15") },
             { "Logo", Geometry.Parse("M2,8 V2 H8 M16,2 H22 V8 M22,16 V22 H16 M8,22 H2 V16 M7,10 L11,15 17,8") },
             { "Volume", Geometry.Parse("M3,9 L7,9 12,5 12,19 7,15 3,15 Z M16,8 Q21,12 16,16 M19,5 Q26,12 19,19") },
             { "Mute", Geometry.Parse("M3,9 L7,9 12,5 12,19 7,15 3,15 Z M16,9 L22,15 M22,9 L16,15") },

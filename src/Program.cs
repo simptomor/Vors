@@ -12,7 +12,7 @@ using Forms = System.Windows.Forms;
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 [assembly: AssemblyTitle("Vors")]
 [assembly: AssemblyDescription("Быстрые настройки для Windows")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
 
 namespace Vors
 {
@@ -51,7 +51,7 @@ namespace Vors
                         try
                         {
                             if (edit) RequestPocketEditor();
-                            else tray.Open();
+                            else tray.Open(Array.IndexOf(args, "--widgets") >= 0 ? (Section?)Section.Widgets : null);
                             app.Run();
                         }
                         finally { listener.Unregister(null); }
@@ -116,6 +116,8 @@ namespace Vors
             pocket = new SmartPocket.PocketHost(app.Dispatcher);
             window = new MainWindow(pocket);
             app.MainWindow = window;
+            app.SessionEnding += (sender, e) => window.AllowClose();
+            window.RestoreWidgets();
             shortcuts = new List<Shortcut>
             {
                 new Shortcut(0x20, "Space", "Открыть или скрыть панель", () => window.TogglePanel()),
@@ -144,6 +146,7 @@ namespace Vors
                 menu.Items.Add(item);
             }
             menu.Items.Add("Карман", null, (sender, e) => Open(Section.Pocket));
+            menu.Items.Add("Виджеты", null, (sender, e) => Open(Section.Widgets));
             menu.Items.Add(new Forms.ToolStripSeparator());
             menu.Items.Add("Настройки Vors…", null, (sender, e) => window.OpenSettings());
             menu.Items.Add("Выход", null, (sender, e) =>
