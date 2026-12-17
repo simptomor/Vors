@@ -29,8 +29,8 @@ namespace Vors
         {
             var content = new StackPanel();
             var masterRow = Columns(double.NaN, 82, 40);
-            masterRow.Height = 35;
-            Add(masterRow, Label("Умный буфер", 16, "Text", FontWeights.SemiBold), 0);
+            masterRow.Height = 34;
+            Add(masterRow, Label("Умный буфер", 16, "Text", FontWeights.Bold), 0);
             pocketState = Label("", 11, "Muted", FontWeights.SemiBold);
             pocketState.HorizontalAlignment = HorizontalAlignment.Right;
             pocketState.Margin = new Thickness(0, 0, 7, 0);
@@ -39,7 +39,7 @@ namespace Vors
             Add(masterRow, master, 0, 2);
             content.Children.Add(Card(masterRow));
 
-            pocketControls = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+            pocketControls = new StackPanel { Margin = new Thickness(0, 7, 0, 0) };
             content.Children.Add(pocketControls);
             var modes = new StackPanel();
             var fromFile = AddPocketMode(modes, "Файл → поток", "Вставка файла как изображения", s => s.FileToImage, (s, v) => s.FileToImage = v,
@@ -52,23 +52,26 @@ namespace Vors
             modeCard.Padding = new Thickness(6, 4, 10, 4);
             pocketControls.Children.Add(modeCard);
 
-            var cache = PocketButton("Кэш", () => OpenFolder(Settings.Cache), 31);
-            cache.Margin = new Thickness(0, 8, 0, 0);
+            var cache = PocketButton("Кэш", () => OpenFolder(Settings.Cache), 30);
+            cache.Margin = new Thickness(0, 7, 0, 0);
             cache.HorizontalAlignment = HorizontalAlignment.Left;
             pocketControls.Children.Add(cache);
 
             pocketActivity = Label("", 11, "Muted");
             pocketActivity.TextWrapping = TextWrapping.Wrap;
             pocketActivity.TextTrimming = TextTrimming.CharacterEllipsis;
-            pocketActivity.MaxHeight = 44;
-            pocketActivity.Margin = new Thickness(2, 7, 2, 0);
+            pocketActivity.MaxHeight = 32;
+            pocketActivity.Margin = new Thickness(2, 6, 2, 0);
             content.Children.Add(pocketActivity);
             pocketSwitches = new[] { master, fromFile, toFile, typing };
             pocket.Changed += RefreshPocket;
             RefreshPocket();
 
-            var scroll = new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
+            var scroll = new ScrollViewer
+            {
+                Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false
+            };
             scroll.Resources[typeof(ScrollBar)] = ThemeStyle("PocketScrollBar");
             return scroll;
         }
@@ -77,8 +80,8 @@ namespace Vors
             Action<Settings, bool> write, Action open)
         {
             var row = Columns(double.NaN, 40);
-            row.Height = 41;
-            var button = PocketButton("Настройки: " + title, open, 39);
+            row.Height = 40;
+            var button = PocketButton("Настройки: " + title, open, 38);
             button.Background = System.Windows.Media.Brushes.Transparent;
             button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             button.Padding = new Thickness(7, 0, 8, 0);
@@ -138,12 +141,17 @@ namespace Vors
                 }
                 pocketControls.IsEnabled = settings != null;
                 pocketState.Text = settings == null ? "Ожидание" : settings.Enabled ? "В фоне" : "На паузе";
-                pocketState.Foreground = Brush(settings != null && settings.Enabled ? "Accent" : "Muted");
+                pocketState.SetResourceReference(TextBlock.ForegroundProperty, settings != null && settings.Enabled ? "Accent" : "Muted");
                 var activity = pocket.Activity;
-                pocketActivity.Text = settings == null ? "Закройте отдельный «Умный карман» через меню его значка в трее."
+                string actText = settings == null ? "Закройте отдельный «Умный карман» через меню его значка в трее."
                     : activity == null ? "" : String.IsNullOrEmpty(activity.Detail) ? activity.Title : activity.Title + " · " + activity.Detail;
+                if (settings != null && activity != null && !activity.Error &&
+                    String.Equals(activity.Title, "Готов к работе", StringComparison.OrdinalIgnoreCase))
+                    actText = "";
+                pocketActivity.Text = actText;
                 pocketActivity.ToolTip = pocketActivity.Text;
-                pocketActivity.Foreground = Brush(activity != null && activity.Error ? "Danger" : "Muted");
+                pocketActivity.SetResourceReference(TextBlock.ForegroundProperty, activity != null && activity.Error ? "Danger" : "Muted");
+                pocketActivity.Visibility = pocketActivity.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             }
             finally { updatingPocket = false; }
         }
@@ -157,7 +165,8 @@ namespace Vors
                 RefreshPocket();
                 pocketActivity.Text = error.GetBaseException().Message;
                 pocketActivity.ToolTip = pocketActivity.Text;
-                pocketActivity.Foreground = Brush("Danger");
+                pocketActivity.SetResourceReference(TextBlock.ForegroundProperty, "Danger");
+                pocketActivity.Visibility = Visibility.Visible;
                 pocketActivity.BringIntoView();
             }
         }

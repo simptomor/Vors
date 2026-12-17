@@ -117,8 +117,8 @@ namespace SmartPocket
         {
             this.history = history;
             Text = "Vors · Экспресс-редактор"; Size = new Size(920, 650); MinimumSize = new Size(700, 440);
-            TopMost = true; StartPosition = FormStartPosition.CenterScreen; Font = new Font("Segoe UI", 10); BackColor = Theme.Background; KeyPreview = true;
-            status = new Label { Dock = DockStyle.Bottom, Height = 76, Padding = new Padding(12), Text = "Скопируйте текст или изображение — появится новая вкладка." };
+            TopMost = true; StartPosition = FormStartPosition.CenterScreen; Font = Theme.CreateFont(10); BackColor = Theme.Background; KeyPreview = true;
+            status = new Label { Dock = DockStyle.Bottom, Height = 76, Padding = new Padding(12), ForeColor = Theme.Muted, Font = Theme.CreateFont(9.5f), Text = "Скопируйте текст или изображение — появится новая вкладка." };
             tabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(14, 8), DrawMode = TabDrawMode.OwnerDrawFixed };
             tabs.DrawItem += Theme.DrawTab;
             archive = new Button { Dock = DockStyle.Right, Width = 126 };
@@ -150,6 +150,7 @@ namespace SmartPocket
             };
 
         }
+        protected override void OnThemeApplied() { status.ForeColor = Theme.Muted; tabs.Invalidate(); foreach (TabPage p in tabs.TabPages) { var st = p.Tag as PageState; if (st != null && st.Canvas != null) st.Canvas.BackColor = Theme.Surface; } }
         private PageState Active { get { return tabs.SelectedTab == null ? null : tabs.SelectedTab.Tag as PageState; } }
         internal void SelectLatest() { if (tabs.TabCount > 0 && !saveRetry.Enabled) tabs.SelectedIndex = tabs.TabCount - 1; }
         internal void ReportCaptureStatus()
@@ -240,7 +241,7 @@ namespace SmartPocket
             {
                 var field = new PocketTextBox(history.SessionToken)
                 {
-                    Dock = DockStyle.Fill, Text = DraftText(state.Entry), Font = new Font("Segoe UI", 12),
+                    Dock = DockStyle.Fill, Text = DraftText(state.Entry), Font = Theme.CreateFont(12),
                     DetectUrls = false, AcceptsTab = true, HideSelection = false
                 };
                 state.Text = field;

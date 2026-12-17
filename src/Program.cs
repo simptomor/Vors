@@ -178,6 +178,7 @@ namespace Vors
 
         public void Dispose()
         {
+            Brightness.ClearSoftwareOverlays();
             trayIcon.Visible = false;
             trayIcon.ContextMenuStrip.Dispose();
             trayIcon.Dispose();

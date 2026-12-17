@@ -3,6 +3,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Management;
 using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
 
 namespace Vors
 {
@@ -49,7 +53,7 @@ namespace Vors
             try
             {
                 enumerator = (IMMDeviceEnumerator)new MMDeviceEnumerator();
-                enumerator.GetDefaultAudioEndpoint(1, 1, out device); // eCapture, eMultimedia
+                enumerator.GetDefaultAudioEndpoint(1, 1, out device);
                 string id;
                 device.GetId(out id);
                 int suffix = id.LastIndexOf('{');
@@ -70,7 +74,6 @@ namespace Vors
             object endpoint = null;
             try
             {
-                // eRender, eMultimedia, CLSCTX_ALL
                 enumerator.GetDefaultAudioEndpoint(0, 1, out device);
                 Guid id = typeof(IAudioEndpointVolume).GUID;
                 device.Activate(ref id, 23, IntPtr.Zero, out endpoint);
@@ -126,15 +129,17 @@ namespace Vors
     {
         public readonly string Id;
         public readonly string Name;
+        public readonly bool IsSoftware;
         public int Level { get; set; }
         public readonly Func<int, int> Set;
 
-        public BrightnessDisplay(string id, string name, int level, Func<int, int> set)
+        public BrightnessDisplay(string id, string name, int level, Func<int, int> set, bool isSoftware = false)
         {
             Id = id;
             Name = name;
             Level = level;
             Set = set;
+            IsSoftware = isSoftware;
         }
 
         public override string ToString() { return Name; }
@@ -143,10 +148,15 @@ namespace Vors
     internal static class Brightness
     {
         private const string MonitorNamespace = @"root\WMI";
+        private const byte VcpLuminance = 0x10;
+        private static readonly object softwareLock = new object();
+        private static readonly Dictionary<string, int> softwareLevels = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, Window> softwareOverlays = new Dictionary<string, Window>(StringComparer.OrdinalIgnoreCase);
 
         public static List<BrightnessDisplay> List()
         {
             var displays = new List<BrightnessDisplay>();
+            var wmiKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             try
             {
                 using (var search = new ManagementObjectSearcher(MonitorNamespace,
@@ -157,6 +167,8 @@ namespace Vors
                     using (monitor)
                     {
                         string id = (string)monitor["InstanceName"];
+                        string key = NormalizeDeviceKey(id);
+                        if (!String.IsNullOrEmpty(key)) wmiKeys.Add(key);
                         var levels = (byte[])monitor["Level"];
                         displays.Add(new BrightnessDisplay(id, "Встроенный экран", (byte)monitor["CurrentBrightness"],
                             level => SetInternal(id, NearestLevel(level, levels))));
@@ -167,26 +179,172 @@ namespace Vors
             catch (COMException) { }
             catch (UnauthorizedAccessException) { }
 
-            VisitMonitors((handle, device) =>
+            VisitMonitors((handle, info) =>
             {
+                string device = info.Device;
+                Native.Rect bounds = info.Monitor;
+                string monitorKey = GetMonitorDeviceKey(device);
+                bool addedHardware = false;
+                string fallbackName = null;
+
                 WithPhysicalMonitors(handle, monitors =>
                 {
                     for (int index = 0; index < monitors.Length; index++)
                     {
                         var monitor = monitors[index];
-                        uint minimum, current, maximum;
-                        if (!GetMonitorBrightness(monitor.Handle, out minimum, out current, out maximum) ||
-                            maximum <= minimum) continue;
+                        if (fallbackName == null && !String.IsNullOrWhiteSpace(monitor.Description))
+                            fallbackName = monitor.Description;
 
                         int physicalIndex = index;
-                        string name = String.IsNullOrWhiteSpace(monitor.Description) ? "Монитор " + (displays.Count + 1) : monitor.Description;
-                        displays.Add(new BrightnessDisplay(device + "/" + index, name, ToPercent(minimum, current, maximum),
-                            level => SetExternal(device, physicalIndex, level)));
+                        uint minimum, current, maximum;
+                        if (GetMonitorBrightness(monitor.Handle, out minimum, out current, out maximum) &&
+                            maximum > minimum)
+                        {
+                            uint minVal = minimum;
+                            uint maxVal = maximum;
+                            string name = String.IsNullOrWhiteSpace(monitor.Description)
+                                ? "Монитор " + (displays.Count + 1)
+                                : monitor.Description;
+                            displays.Add(new BrightnessDisplay(device + "/" + index, name, ToPercent(minVal, current, maxVal),
+                                level => SetExternal(device, physicalIndex, minVal, maxVal, level)));
+                            addedHardware = true;
+                            continue;
+                        }
+
+                        uint vcpType;
+                        if (GetVCPFeatureAndVCPFeatureReply(monitor.Handle, VcpLuminance, out vcpType, out current, out maximum) &&
+                            maximum > 0)
+                        {
+                            uint maxVal = maximum;
+                            string name = String.IsNullOrWhiteSpace(monitor.Description)
+                                ? "Монитор " + (displays.Count + 1)
+                                : monitor.Description;
+                            displays.Add(new BrightnessDisplay(device + "/vcp/" + index, name, ToPercent(0, current, maxVal),
+                                level => SetExternalVcp(device, physicalIndex, maxVal, level)));
+                            addedHardware = true;
+                        }
                     }
                 });
+
+                if (!addedHardware && (String.IsNullOrEmpty(monitorKey) || !wmiKeys.Contains(monitorKey)))
+                {
+                    string displayName = GetMonitorFriendlyName(device, fallbackName, displays.Count + 1);
+                    displays.Add(new BrightnessDisplay("soft:" + device, displayName + " (экранная)",
+                        GetSoftwareLevel(device), level => SetSoftware(device, bounds, level), true));
+                }
                 return true;
             });
             return displays;
+        }
+
+        public static void ClearSoftwareOverlays()
+        {
+            var app = Application.Current;
+            if (app == null) return;
+            Action closeAll = () =>
+            {
+                foreach (var overlay in softwareOverlays.Values) overlay.Close();
+                softwareOverlays.Clear();
+            };
+            if (app.Dispatcher.CheckAccess()) closeAll();
+            else app.Dispatcher.Invoke(closeAll);
+        }
+
+        private static int GetSoftwareLevel(string device)
+        {
+            lock (softwareLock)
+            {
+                int level;
+                return softwareLevels.TryGetValue(device, out level) ? level : 100;
+            }
+        }
+
+        private static int SetSoftware(string device, Native.Rect bounds, int level)
+        {
+            int clamped = Math.Max(0, Math.Min(100, level));
+            lock (softwareLock)
+            {
+                softwareLevels[device] = clamped;
+            }
+
+            var app = Application.Current;
+            if (app == null) return clamped;
+            app.Dispatcher.Invoke(new Action(() =>
+            {
+                Window overlay;
+                if (!softwareOverlays.TryGetValue(device, out overlay))
+                {
+                    if (clamped >= 100) return;
+                    overlay = CreateOverlay();
+                    softwareOverlays[device] = overlay;
+                }
+
+                if (clamped >= 100)
+                {
+                    overlay.Hide();
+                    return;
+                }
+
+                overlay.Opacity = (100 - clamped) / 100.0 * 0.78;
+                var hwnd = new WindowInteropHelper(overlay).EnsureHandle();
+                if (!overlay.IsVisible) overlay.Show();
+                SetWindowPos(hwnd, new IntPtr(-1), bounds.Left, bounds.Top,
+                    bounds.Right - bounds.Left, bounds.Bottom - bounds.Top, 0x0010 | 0x0040);
+            }));
+            return clamped;
+        }
+
+        private static Window CreateOverlay()
+        {
+            var overlay = new Window
+            {
+                WindowStyle = WindowStyle.None,
+                ResizeMode = ResizeMode.NoResize,
+                AllowsTransparency = true,
+                Background = Brushes.Black,
+                ShowInTaskbar = false,
+                Topmost = true,
+                IsHitTestVisible = false,
+                Focusable = false,
+                ShowActivated = false,
+                Width = 1,
+                Height = 1
+            };
+            overlay.SourceInitialized += (sender, e) =>
+            {
+                var hwnd = new WindowInteropHelper(overlay).Handle;
+                int exStyle = GetWindowLong(hwnd, -20);
+                SetWindowLong(hwnd, -20, exStyle | 0x00000020 | 0x00000080 | 0x08000000);
+                SetWindowDisplayAffinity(hwnd, 0x00000011);
+            };
+            return overlay;
+        }
+
+        private static string GetMonitorFriendlyName(string device, string fallback, int number)
+        {
+            var display = new DisplayDevice { Size = Marshal.SizeOf(typeof(DisplayDevice)) };
+            if (EnumDisplayDevices(device, 0, ref display, 0) && !String.IsNullOrWhiteSpace(display.DeviceString))
+                return display.DeviceString;
+            return !String.IsNullOrWhiteSpace(fallback) ? fallback : "Монитор " + number;
+        }
+
+        private static string GetMonitorDeviceKey(string device)
+        {
+            var display = new DisplayDevice { Size = Marshal.SizeOf(typeof(DisplayDevice)) };
+            return EnumDisplayDevices(device, 0, ref display, 1) ? NormalizeDeviceKey(display.DeviceID) : "";
+        }
+
+        private static string NormalizeDeviceKey(string value)
+        {
+            if (String.IsNullOrWhiteSpace(value)) return "";
+            string cleaned = value.Replace('#', '\\');
+            if (cleaned.StartsWith(@"\\?\")) cleaned = cleaned.Substring(4);
+            string[] parts = cleaned.Split(new[] { '\\' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length < 3) return "";
+            string instance = parts[2];
+            int suffix = instance.LastIndexOf('_');
+            if (suffix > 0) instance = instance.Substring(0, suffix);
+            return (parts[0] + "\\" + parts[1] + "\\" + instance).ToUpperInvariant();
         }
 
         private static int NearestLevel(int value, byte[] levels)
@@ -214,7 +372,6 @@ namespace Vors
                         input["Brightness"] = (byte)level;
                         using (var output = monitor.InvokeMethod("WmiSetBrightness", input, null))
                         {
-                            // Some drivers report success without an output object.
                             object status = output == null ? null : output.Properties.Cast<PropertyData>()
                                 .Where(property => property.Name == "ReturnValue").Select(property => property.Value).FirstOrDefault();
                             if (status != null && Convert.ToUInt32(status) != 0)
@@ -227,20 +384,42 @@ namespace Vors
             throw new InvalidOperationException("The display is no longer connected.");
         }
 
-        private static int SetExternal(string device, int index, int level)
+        private static int SetExternal(string device, int index, uint minimum, uint maximum, int level)
         {
             int? applied = null;
-            VisitMonitors((handle, name) =>
+            VisitMonitors((handle, info) =>
             {
-                if (!String.Equals(device, name, StringComparison.OrdinalIgnoreCase)) return true;
+                if (!String.Equals(device, info.Device, StringComparison.OrdinalIgnoreCase)) return true;
                 WithPhysicalMonitors(handle, monitors =>
                 {
                     if (index >= monitors.Length) return;
                     var monitor = monitors[index].Handle;
-                    uint minimum, current, maximum;
-                    if (!GetMonitorBrightness(monitor, out minimum, out current, out maximum) || maximum <= minimum) return;
                     uint requested = minimum + (uint)Math.Round((maximum - minimum) * level / 100.0);
-                    if (SetMonitorBrightness(monitor, requested)) applied = ToPercent(minimum, requested, maximum);
+                    if (SetMonitorBrightness(monitor, requested)) { applied = ToPercent(minimum, requested, maximum); return; }
+                    Thread.Sleep(45);
+                    if (SetMonitorBrightness(monitor, requested) || SetVCPFeature(monitor, VcpLuminance, requested))
+                        applied = ToPercent(minimum, requested, maximum);
+                });
+                return false;
+            });
+            if (!applied.HasValue) throw new InvalidOperationException("The monitor rejected the brightness change.");
+            return applied.Value;
+        }
+
+        private static int SetExternalVcp(string device, int index, uint maximum, int level)
+        {
+            int? applied = null;
+            VisitMonitors((handle, info) =>
+            {
+                if (!String.Equals(device, info.Device, StringComparison.OrdinalIgnoreCase)) return true;
+                WithPhysicalMonitors(handle, monitors =>
+                {
+                    if (index >= monitors.Length) return;
+                    var monitor = monitors[index].Handle;
+                    uint requested = (uint)Math.Round(maximum * level / 100.0);
+                    if (SetVCPFeature(monitor, VcpLuminance, requested)) { applied = ToPercent(0, requested, maximum); return; }
+                    Thread.Sleep(45);
+                    if (SetVCPFeature(monitor, VcpLuminance, requested)) applied = ToPercent(0, requested, maximum);
                 });
                 return false;
             });
@@ -253,12 +432,12 @@ namespace Vors
             return (int)Math.Round((Math.Max(minimum, Math.Min(maximum, value)) - minimum) * 100.0 / (maximum - minimum));
         }
 
-        private static void VisitMonitors(Func<IntPtr, string, bool> visit)
+        private static void VisitMonitors(Func<IntPtr, MonitorInfo, bool> visit)
         {
             EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (handle, dc, bounds, data) =>
             {
                 var info = new MonitorInfo { Size = Marshal.SizeOf(typeof(MonitorInfo)) };
-                return !GetMonitorInfo(handle, ref info) || visit(handle, info.Device);
+                return !GetMonitorInfo(handle, ref info) || visit(handle, info);
             }, IntPtr.Zero);
         }
 
@@ -285,6 +464,21 @@ namespace Vors
         }
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct DisplayDevice
+        {
+            public int Size;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+            public string DeviceName;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+            public string DeviceString;
+            public uint StateFlags;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+            public string DeviceID;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+            public string DeviceKey;
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         private struct PhysicalMonitor
         {
             public IntPtr Handle;
@@ -296,6 +490,16 @@ namespace Vors
         private static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, MonitorCallback callback, IntPtr data);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern bool GetMonitorInfo(IntPtr handle, ref MonitorInfo info);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern bool EnumDisplayDevices(string device, uint devNum, ref DisplayDevice displayDevice, uint flags);
+        [DllImport("user32.dll")]
+        private static extern int GetWindowLong(IntPtr hwnd, int index);
+        [DllImport("user32.dll")]
+        private static extern int SetWindowLong(IntPtr hwnd, int index, int newStyle);
+        [DllImport("user32.dll")]
+        private static extern bool SetWindowDisplayAffinity(IntPtr hwnd, uint affinity);
+        [DllImport("user32.dll")]
+        private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
         [DllImport("dxva2.dll")]
         private static extern bool GetNumberOfPhysicalMonitorsFromHMONITOR(IntPtr handle, out uint count);
         [DllImport("dxva2.dll")]
@@ -306,5 +510,9 @@ namespace Vors
         private static extern bool GetMonitorBrightness(IntPtr handle, out uint minimum, out uint current, out uint maximum);
         [DllImport("dxva2.dll")]
         private static extern bool SetMonitorBrightness(IntPtr handle, uint brightness);
+        [DllImport("dxva2.dll")]
+        private static extern bool GetVCPFeatureAndVCPFeatureReply(IntPtr handle, byte vcpCode, out uint vcpType, out uint currentValue, out uint maximumValue);
+        [DllImport("dxva2.dll")]
+        private static extern bool SetVCPFeature(IntPtr handle, byte vcpCode, uint newValue);
     }
 }

@@ -22,10 +22,10 @@ namespace Vors
             content.Children.Add(editorControls);
 
             var header = Columns(double.NaN, 140);
-            Add(header, Label("Экспресс-редактор", 16, "Text", FontWeights.SemiBold), 0);
+            Add(header, Label("Экспресс-редактор", 16, "Text", FontWeights.Bold), 0);
             var open = EditorButton("Открыть редактор", () => pocket.Editor.Open(), 32);
-            open.Background = Brush("Accent");
-            open.Foreground = Brush("Rail");
+            open.SetResourceReference(Control.BackgroundProperty, "Accent");
+            open.SetResourceReference(Control.ForegroundProperty, "AccentText");
             Add(header, open, 0, 1);
             editorControls.Children.Add(header);
 
@@ -111,7 +111,7 @@ namespace Vors
                     : "Экспресс-редактор недоступен.";
             else if (editorError == null && settings.ExpressHotkey && !editor.HotkeyRegistered)
                 editorNotice.Text = "Не удалось зарегистрировать горячую клавишу. Выберите другое сочетание.";
-            editorNotice.Foreground = Brush(editorError == null ? "Muted" : "Danger");
+            editorNotice.SetResourceReference(TextBlock.ForegroundProperty, editorError == null ? "Muted" : "Danger");
             editorNotice.Visibility = editorNotice.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         }
 
