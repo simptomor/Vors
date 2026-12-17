@@ -70,6 +70,8 @@ namespace Vors
                     case "Calendar": layout.Children.Add(CalendarView()); break;
                     case "Edit": layout.Children.Add(Note()); break;
                     case "Timer": layout.Children.Add(Countdown()); break;
+                    case "Bmi": layout.Children.Add(BmiCalculator()); break;
+                    case "Stopwatch": layout.Children.Add(StopwatchView()); break;
                 }
                 var surface = Card(layout);
                 surface.Padding = new Thickness(12, 8, 12, 12);

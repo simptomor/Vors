@@ -23,7 +23,7 @@ namespace Vors
         private const int PanelHeight = 342;
         private static int SectionHeight(Section value)
         {
-            if (value == Section.Widgets) return 584;
+            if (value == Section.Widgets) return 680;
             return value == Section.Pocket ? 408 : PanelHeight;
         }
 

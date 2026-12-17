@@ -156,7 +156,7 @@ namespace Vors
             panel.widgetSettings.Folder = temp;
             panel.widgetSettings.Seconds = 5;
             panel.OpenPanel(Section.Widgets);
-            Check(panel.widgets.Count == 7 && panel.widgets.All(item => !item.Placement.Enabled), "Defaults");
+            Check(panel.widgets.Count == 9 && panel.widgets.All(item => !item.Placement.Enabled), "Defaults");
             foreach (var item in panel.widgets)
             {
                 item.Switch.IsChecked = true;
@@ -180,6 +180,8 @@ namespace Vors
             Click(((Grid)photo.Children[1]).Children[3]);
             await Task.Delay(400);
             Check((string)image.ToolTip == "1.png", "Slideshow loop");
+            TestBmi(panel, temp);
+            await TestStopwatch(panel, temp);
             var timer = (Grid)Body(panel, "Timer");
             var start = (Button)((Grid)timer.Children[2]).Children[0];
             Click(start);
@@ -216,6 +218,9 @@ namespace Vors
             Check(restored.widgets.All(item => item.Window != null) &&
                 positions.SequenceEqual(restored.widgets.Select(item => item.Placement.X)), "Layout");
             Check(((TextBox)Body(restored, "Edit")).Text == "Проверка", "Note");
+            var restoredBmi = (Grid)Body(restored, "Bmi");
+            Check(MeasurementField(restoredBmi, 0).Text == "70" && MeasurementField(restoredBmi, 2).Text == "175",
+                "Measurements must not persist");
             Check(restored.widgetSettings.CrossesMuted && restored.widgetSettings.CrossesDelayMs == 100
                 && restored.widgetSettings.CrossesDifficulty == CrossesLevel.Normal && restored.widgetSettings.Tournaments.Count == 2
                 && restored.widgetSettings.Tournaments.Total.Games == 2, "Tournament restore");
@@ -226,6 +231,94 @@ namespace Vors
             }
             restored.AllowClose();
             restored.Close();
+        }
+
+        private static TextBox MeasurementField(Grid grid, int row)
+        {
+            return (TextBox)((Border)((Grid)grid.Children[row]).Children[1]).Child;
+        }
+
+        private static void TestBmi(MainWindow panel, string temp)
+        {
+            decimal[] thresholds = { 18.5m, 25, 30, 35, 40 };
+            for (int i = 0; i < thresholds.Length; i++)
+            {
+                decimal limit = thresholds[i];
+                Check(BodyMassIndex.Category(limit - 0.001m) == i && BodyMassIndex.Category(limit) == i + 1,
+                    "BMI category boundary " + limit);
+            }
+            var window = panel.widgets.Single(w => w.Key == "Bmi").Window;
+            var grid = (Grid)Body(panel, "Bmi");
+            var weight = MeasurementField(grid, 0);
+            var height = MeasurementField(grid, 2);
+            var kg = (Slider)grid.Children[1];
+            var cm = (Slider)grid.Children[3];
+            var hint = (TextBlock)grid.Children[4];
+            var output = (Grid)((Border)grid.Children[5]).Child;
+            var number = (TextBlock)output.Children[0];
+            var category = (TextBlock)output.Children[1];
+            Check(kg.Minimum == 35 && kg.Maximum == 150 && cm.Minimum == 100 && cm.Maximum == 210 &&
+                number.Text == "22,9" && category.Text == "Нормальная масса тела", "BMI defaults");
+            foreach (double value in new[] { 35.0, 150.0 })
+            {
+                kg.Value = value;
+                Check(weight.Text == value.ToString() && hint.Text.Contains("Введите"), "Weight endpoint");
+            }
+            window.UpdateLayout();
+            Render(window, temp, "BmiLimit");
+            kg.Value = 65.5;
+            Check(weight.Text == "65,5", "Half kilogram");
+            foreach (double value in new[] { 100.0, 210.0 })
+            {
+                cm.Value = value;
+                Check(height.Text == value.ToString() && hint.Text.Contains("Введите"), "Height endpoint");
+            }
+            weight.Text = "160,5";
+            height.Text = "220.5";
+            Check(kg.Value == 150 && cm.Value == 210 && number.Text == "33,0" &&
+                category.Text == "Ожирение I степени", "Manual values above limits");
+            weight.Text = "32";
+            height.Text = "80";
+            Check(kg.Value == 35 && cm.Value == 100 && number.Text == "50,0", "Manual values below limits");
+            foreach (string invalid in new[] { "", "0", "-1", "abc", "1.2,3", "NaN" })
+            {
+                height.Text = invalid;
+                Check(number.Text == "—", "Invalid height");
+            }
+            height.Text = "200";
+            weight.Text = "99,99";
+            Check(number.Text == "< 25,0" && category.Text == "Нормальная масса тела", "Round after classification");
+            weight.Text = "0";
+            Check(number.Text == "—", "Zero weight");
+            weight.Text = "100";
+            Check(number.Text == "25,0" && category.Text == "Избыточная масса тела", "Corrected weight");
+            window.UpdateLayout();
+            Render(window, temp, "BmiLight");
+            Console.WriteLine("OK: BMI categories, manual input, slider limits and validation");
+        }
+
+        private static async Task TestStopwatch(MainWindow panel, string temp)
+        {
+            var grid = (Grid)Body(panel, "Stopwatch");
+            var display = (TextBlock)((Viewbox)grid.Children[0]).Child;
+            var buttons = (Grid)grid.Children[1];
+            var lap = (Button)buttons.Children[1];
+            var latest = (TextBlock)grid.Children[3];
+            Check(!lap.IsEnabled, "Stopwatch idle");
+            Click(buttons.Children[0]);
+            for (int i = 0; i < 4; ++i) { await Task.Delay(100); Click(lap); }
+            Click(buttons.Children[0]);
+            var elapsed = display.Text;
+            await Task.Delay(100);
+            Check(elapsed != "00:00,00" && display.Text == elapsed && !lap.IsEnabled &&
+                latest.Text.StartsWith("Круг 4") && ((TextBlock)grid.Children[5]).Text.StartsWith("Круг 2"), "Pause and laps");
+            Render(panel.widgets.Single(w => w.Key == "Stopwatch").Window, temp, "Laps");
+            Click(buttons.Children[0]);
+            await Task.Delay(100);
+            Check(display.Text != elapsed, "Resume");
+            Click(buttons.Children[2]);
+            Check(display.Text == "00:00,00" && latest.Text == "—" && !lap.IsEnabled, "Reset");
+            Console.WriteLine("OK: stopwatch, laps, pause, resume and reset");
         }
 
         private static void CheckBoardAccessibility(UniformGrid board)

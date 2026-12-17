@@ -549,6 +549,8 @@ namespace Vors
 
         private static readonly Dictionary<string, Geometry> Icons = new Dictionary<string, Geometry>
         {
+            { "Bmi", Geometry.Parse("M5,3 H19 Q22,3 22,6 V18 Q22,21 19,21 H5 Q2,21 2,18 V6 Q2,3 5,3 Z M6,9 Q12,4 18,9 L15,13 Q12,11 9,13 Z M12,12 L14,9") },
+            { "Stopwatch", Geometry.Parse("M21,14 A9,9 0 1 1 3,14 A9,9 0 1 1 21,14 M9,1 H15 M12,1 V5 M19,7 L21,5 M12,14 L16,10") },
             { "Widgets", Geometry.Parse("M3,3 H10 V10 H3 Z M14,3 H21 V10 H14 Z M3,14 H10 V21 H3 Z M14,14 H21 V21 H14 Z") },
             { "Clock", Geometry.Parse("M22,12 A10,10 0 1 1 2,12 A10,10 0 1 1 22,12 M12,6 V12 L16,14") },
             { "Photo", Geometry.Parse("M2,4 H22 V20 H2 Z M2,16 L8,10 13,15 16,12 22,18 M17,8 A1,1 0 1 1 15,8 A1,1 0 1 1 17,8") },

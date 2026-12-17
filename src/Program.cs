@@ -12,7 +12,7 @@ using Forms = System.Windows.Forms;
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 [assembly: AssemblyTitle("Vors")]
 [assembly: AssemblyDescription("Быстрые настройки для Windows")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
 
 namespace Vors
 {

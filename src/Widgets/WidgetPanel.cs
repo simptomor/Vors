@@ -109,6 +109,8 @@ namespace Vors
             AddWidget(list, "Calendar", "Календарь", "Месяц и текущий день", "#C44E43");
             AddWidget(list, "Edit", "Заметка", "Текст с автосохранением", "#A56913");
             AddWidget(list, "Timer", "Таймер", "Обратный отсчёт со звуком", "#CA5E25");
+            AddWidget(list, "Bmi", "Калькулятор ИМТ", "Индекс массы тела для взрослых", "#078271");
+            AddWidget(list, "Stopwatch", "Секундомер", "Время и отсечки по кругам", "#4868C5");
             var scroll = new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
             scroll.Resources[typeof(ScrollBar)] = ThemeStyle("PocketScrollBar");

@@ -113,6 +113,61 @@ namespace Vors
                 return text;
             }
 
+            private FrameworkElement StopwatchView()
+            {
+                var layout = RowGrid(56, 38, 29, 24, 24, 24);
+                var watch = new Stopwatch();
+                var display = Center("00:00,00", 34, "Text");
+                Add(layout, new Viewbox { Child = display, StretchDirection = StretchDirection.DownOnly }, 0);
+                var controls = Columns(double.NaN, 6, double.NaN, 6, double.NaN);
+                Add(layout, controls, 1);
+                Add(layout, Center("Последние круги", 12, "Muted"), 2);
+                var laps = new TextBlock[3];
+                for (int i = 0; i < laps.Length; i++)
+                {
+                    laps[i] = Center("—", 14, i == 0 ? "Text" : "Muted");
+                    Add(layout, laps[i], i + 3);
+                }
+                int count = 0;
+                TimeSpan previous = TimeSpan.Zero;
+                Func<TimeSpan, string> format = time => String.Format("{0:00}:{1:00},{2:00}",
+                    (long)time.TotalMinutes, time.Seconds, time.Milliseconds / 10);
+                var lap = MakeButton("Круг", () => {
+                    var now = watch.Elapsed;
+                    for (int i = laps.Length - 1; i > 0; i--) laps[i].Text = laps[i - 1].Text;
+                    laps[0].Text = "Круг " + (++count) + "     " + format(now - previous);
+                    previous = now;
+                }, 32);
+                lap.IsEnabled = false;
+                Button start = null;
+                start = MakeButton("Старт", () => {
+                    if (watch.IsRunning) { watch.Stop(); timer.Stop(); }
+                    else { watch.Start(); timer.Start(); }
+                    display.Text = format(watch.Elapsed);
+                    lap.IsEnabled = watch.IsRunning;
+                    start.Content = watch.IsRunning ? "Пауза" : "Дальше";
+                    AutomationProperties.SetName(start, (string)start.Content);
+                }, 32);
+                var reset = MakeButton("Сброс", () => {
+                    timer.Stop();
+                    watch.Reset();
+                    previous = TimeSpan.Zero;
+                    count = 0;
+                    foreach (var row in laps) row.Text = "—";
+                    display.Text = format(watch.Elapsed);
+                    lap.IsEnabled = false;
+                    start.Content = "Старт";
+                    AutomationProperties.SetName(start, "Старт");
+                }, 32);
+                start.Padding = lap.Padding = reset.Padding = new Thickness(0);
+                Add(controls, start, 0);
+                Add(controls, lap, 0, 2);
+                Add(controls, reset, 0, 4);
+                timer.Interval = TimeSpan.FromMilliseconds(30);
+                timer.Tick += (s, e) => display.Text = format(watch.Elapsed);
+                return layout;
+            }
+
             private FrameworkElement Countdown()
             {
                 var layout = RowGrid(64, 40, 40);
