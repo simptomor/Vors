@@ -1,12 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
-using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media.Imaging;
@@ -20,8 +20,8 @@ namespace Vors
     internal partial class MainWindow : Window
     {
         private const int PanelWidth = 418;
-        private const int PanelHeight = 352;
-        private const int PocketHeight = 464;
+        private const int PanelHeight = 342;
+        private const int PocketHeight = 408;
         private readonly DispatcherTimer audioTimer;
         private readonly DispatcherTimer brightnessTimer;
         private readonly SemaphoreSlim brightnessGate = new SemaphoreSlim(1, 1);
@@ -64,7 +64,7 @@ namespace Vors
 
             audioTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
             audioTimer.Tick += (sender, e) => RefreshAudio();
-            brightnessTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
+            brightnessTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
             brightnessTimer.Tick += (sender, e) => CommitBrightness();
             Deactivated += (sender, e) =>
             {
@@ -98,13 +98,15 @@ namespace Vors
         public void OpenPanel(Section? target = null)
         {
             if (busy || ActivateSettings()) return;
+            bool wasHidden = !IsVisible;
             if (target.HasValue) ShowSection(target.Value);
             else if (section != Section.Shortcuts && !IsVisibleTab(section)) ShowSection(FirstVisibleTab());
             else if (section == Section.Brightness) RefreshBrightness();
-            if (!IsVisible)
+            if (wasHidden)
             {
                 PlacePanel();
                 Show();
+                AnimateEntrance(panelRoot, 10, 170);
             }
             Activate();
             if (section == Section.Volume)
@@ -117,10 +119,16 @@ namespace Vors
         public void OpenSettings()
         {
             if (busy || ActivateSettings()) return;
+            var initialTheme = preferences.Theme;
             var dialog = new SettingsWindow(preferences, preferencesPath);
-            if (!ShowSettingsDialog(dialog) || canClose) return;
+            if (!ShowSettingsDialog(dialog) || canClose)
+            {
+                ApplyTheme(initialTheme);
+                return;
+            }
 
             preferences = dialog.SavedPreferences;
+            ApplyTheme(preferences.Theme);
             Topmost = preferences.Topmost;
             if (!IsVisibleTab(previousSection)) previousSection = FirstVisibleTab();
             if (section != Section.Shortcuts && !IsVisibleTab(section))
@@ -201,12 +209,14 @@ namespace Vors
 
         private void ShowSection(Section target)
         {
+            bool changed = section != target;
             bool resize = (section == Section.Pocket) != (target == Section.Pocket);
             if (target == Section.Shortcuts && section != Section.Shortcuts) previousSection = section;
             if (section == Section.Brightness && target != section) CommitBrightness();
             section = target;
             Title = target == Section.Pocket ? "Vors · Карман" : "Vors";
             UpdateSections();
+            if (changed && IsVisible) AnimateEntrance(pages[section], 8, 160);
             if (IsVisible && resize) PlacePanel();
             audioTimer.Stop();
             if (target == Section.Volume)
@@ -229,7 +239,7 @@ namespace Vors
                 volumeSlider.Value = level;
                 volumeValue.Text = level + "%";
                 audioStatus.Text = muted ? "Звук выключен" : "Устройство вывода по умолчанию";
-                audioStatus.Foreground = Brush("Muted");
+                audioStatus.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
                 string action = muted ? "Включить звук" : "Выключить звук";
                 if (System.Windows.Automation.AutomationProperties.GetName(muteButton) != action)
                 {
@@ -242,7 +252,7 @@ namespace Vors
                 volumeSlider.IsEnabled = muteButton.IsEnabled = false;
                 volumeValue.Text = "—";
                 audioStatus.Text = "Устройство вывода недоступно";
-                audioStatus.Foreground = Brush("Danger");
+                audioStatus.SetResourceReference(TextBlock.ForegroundProperty, "Danger");
             }
             finally { updatingAudio = false; }
         }
@@ -304,7 +314,7 @@ namespace Vors
             brightnessSlider.IsEnabled = display != null;
             brightnessValue.Text = display == null ? "—" : display.Level + "%";
             brightnessSlider.Value = display == null ? 0 : display.Level;
-            brightnessStatus.Foreground = Brush("Muted");
+            brightnessStatus.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
             brightnessStatus.Text = display == null ? "Регулировка яркости недоступна для подключённых экранов" : "";
         }
 
@@ -319,6 +329,7 @@ namespace Vors
             pendingDisplay = display;
             pendingBrightness = level;
             brightnessTimer.Stop();
+            brightnessTimer.Interval = TimeSpan.FromMilliseconds(display.IsSoftware ? 25 : 220);
             brightnessTimer.Start();
         }
 
@@ -367,7 +378,7 @@ namespace Vors
         private void SetBrightnessError(string message)
         {
             brightnessStatus.Text = message;
-            brightnessStatus.Foreground = Brush("Danger");
+            brightnessStatus.SetResourceReference(TextBlock.ForegroundProperty, "Danger");
         }
 
         private void OpenWebcam()
@@ -391,7 +402,6 @@ namespace Vors
             HidePanel();
             try
             {
-                // Let the compositor remove the panel before reading the desktop.
                 await Task.Delay(160);
                 if (region)
                 {
@@ -459,6 +469,5 @@ namespace Vors
             catch (Exception) { CaptureMessage("Не удалось сохранить снимок", true); }
             finally { busy = false; }
         }
-
     }
 }

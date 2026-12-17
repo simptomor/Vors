@@ -5,12 +5,15 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 
 namespace Vors
 {
     internal partial class MainWindow
     {
+        private const string MainFontStack = "YS Text, Yandex Sans Text, YS Display, Yandex Sans Display, SF Pro Display, Segoe UI Variable Display, Segoe UI";
+
         private sealed class TabDefinition
         {
             public readonly Section Section;
@@ -38,39 +41,99 @@ namespace Vors
 
         private readonly Dictionary<Section, FrameworkElement> pages = new Dictionary<Section, FrameworkElement>();
         private readonly Dictionary<Section, Button> tabs = new Dictionary<Section, Button>();
+        private Border panelRoot;
         private Border tabRail;
         private Slider volumeSlider, brightnessSlider;
         private TextBlock volumeValue, brightnessValue, audioStatus, brightnessStatus;
         private Button muteButton, shortcutButton;
-        private TextBlock escapeHint;
         private ComboBox monitorPicker;
         private Grid captureChoices, captureResult;
         private Image preview;
         private TextBlock dimensions, captureKind, captureStatus;
         private StackPanel shortcutRows;
 
-        private static Brush Brush(string key) { return (Brush)Application.Current.Resources[key]; }
         private static Style ThemeStyle(string key) { return (Style)Application.Current.Resources[key]; }
+
+        private static void ApplyTheme(PanelTheme theme)
+        {
+            if (theme == PanelTheme.Light)
+            {
+                SetColor("Window", "#F2F2F7");
+                SetColor("Surface", "#FFFFFF");
+                SetColor("Rail", "#E5E5EA");
+                SetColor("Control", "#E5E5EA");
+                SetColor("ControlHover", "#D6D6DC");
+                SetColor("Stroke", "#D1D1D6");
+                SetColor("StrokeHover", "#AEAEB2");
+                SetColor("Text", "#1C1C1E");
+                SetColor("Muted", "#6E6E73");
+                SetColor("Accent", "#007AFF");
+                SetColor("AccentDark", "#DCEBFF");
+                SetColor("AccentText", "#FFFFFF");
+                SetColor("SwitchOn", "#34C759");
+                SetColor("SwitchThumb", "#FFFFFF");
+                SetColor("Danger", "#FF3B30");
+                SetColor("PopupBg", "#FFFFFF");
+                SetColor("KeyBevel", "#B8B8C0");
+            }
+            else
+            {
+                SetColor("Window", "#1C1C1E");
+                SetColor("Surface", "#2C2C2E");
+                SetColor("Rail", "#141416");
+                SetColor("Control", "#3A3A3C");
+                SetColor("ControlHover", "#48484A");
+                SetColor("Stroke", "#38383A");
+                SetColor("StrokeHover", "#545458");
+                SetColor("Text", "#F5F5F7");
+                SetColor("Muted", "#98989F");
+                SetColor("Accent", "#0A84FF");
+                SetColor("AccentDark", "#1C3554");
+                SetColor("AccentText", "#FFFFFF");
+                SetColor("SwitchOn", "#30D158");
+                SetColor("SwitchThumb", "#FFFFFF");
+                SetColor("Danger", "#FF453A");
+                SetColor("PopupBg", "#2C2C2E");
+                SetColor("KeyBevel", "#121214");
+            }
+            SmartPocket.Theme.SetLight(theme == PanelTheme.Light);
+        }
+
+        private static void SetColor(string key, string hex)
+        {
+            Application.Current.Resources[key] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+        }
+
+        private static void AnimateEntrance(FrameworkElement element, double offsetY, int durationMs)
+        {
+            var shift = new TranslateTransform(0, offsetY);
+            element.RenderTransform = shift;
+            element.Opacity = 0;
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            element.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(durationMs)) { EasingFunction = ease });
+            shift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(offsetY, 0, TimeSpan.FromMilliseconds(durationMs)) { EasingFunction = ease });
+        }
 
         private void BuildPanel()
         {
-            FontFamily = new FontFamily("Segoe UI");
-            Background = System.Windows.Media.Brushes.Transparent;
+            ApplyTheme(preferences.Theme);
+            FontFamily = new FontFamily(MainFontStack);
+            Background = Brushes.Transparent;
             UseLayoutRounding = true;
             TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
-            var root = new Border
+            panelRoot = new Border
             {
-                CornerRadius = new CornerRadius(17),
-                Background = Brush("Window"),
-                BorderBrush = Brush("Stroke"),
+                CornerRadius = new CornerRadius(18),
                 BorderThickness = new Thickness(1),
-                Padding = new Thickness(16, 15, 16, 10)
+                Padding = new Thickness(16, 14, 16, 10)
             };
-            Content = root;
+            panelRoot.SetResourceReference(Border.BackgroundProperty, "Window");
+            panelRoot.SetResourceReference(Border.BorderBrushProperty, "Stroke");
+            Content = panelRoot;
 
-            var layout = RowGrid(45, 10, double.NaN, 11, double.NaN, 8, 29);
+            var layout = RowGrid(40, 10, double.NaN, 11, double.NaN, 8, 28);
             layout.RowDefinitions[2].Height = GridLength.Auto;
-            root.Child = layout;
+            panelRoot.Child = layout;
             Add(layout, BuildHeader(), 0);
             tabRail = BuildTabs();
             Add(layout, tabRail, 2);
@@ -90,32 +153,32 @@ namespace Vors
 
         private Grid BuildHeader()
         {
-            var header = Columns(42, double.NaN, 36, 34);
+            var header = Columns(40, double.NaN, 36, 34);
             var logo = new Border
             {
-                Width = 39, Height = 39, VerticalAlignment = VerticalAlignment.Center,
+                Width = 36, Height = 36, VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Left,
-                CornerRadius = new CornerRadius(11), Background = Brush("Accent")
+                CornerRadius = new CornerRadius(10)
             };
-            logo.Child = Glyph("Logo", "Rail", 23);
+            logo.SetResourceReference(Border.BackgroundProperty, "Accent");
+            logo.Child = Glyph("Logo", "AccentText", 21);
             Add(header, logo, 0, 0);
 
-            var title = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
-            title.Children.Add(Label("Vors", 23, "Text", FontWeights.SemiBold));
-            title.Children.Add(Label("Быстрые настройки", 11, "Muted", FontWeights.Normal));
+            var title = Label("Vors", 22, "Text", FontWeights.Bold);
+            title.Margin = new Thickness(8, 0, 0, 0);
             Add(header, title, 0, 1);
 
             var settings = MakeButton("Настройки Vors", OpenSettings, 32);
-            settings.Content = Glyph("Settings", "Muted", 19);
+            settings.Content = Glyph("Settings", "Muted", 18);
             settings.ToolTip = "Настройки Vors";
-            settings.Background = System.Windows.Media.Brushes.Transparent;
+            settings.Background = Brushes.Transparent;
             settings.Padding = new Thickness(0);
             Add(header, settings, 0, 2);
 
             var close = MakeButton("Свернуть в трей", () => HidePanel(), 32);
-            close.Content = Glyph("Close", "Muted", 16);
+            close.Content = Glyph("Close", "Muted", 15);
             close.ToolTip = "Свернуть в трей";
-            close.Background = System.Windows.Media.Brushes.Transparent;
+            close.Background = Brushes.Transparent;
             close.Padding = new Thickness(0);
             Add(header, close, 0, 3);
             return header;
@@ -135,8 +198,13 @@ namespace Vors
                 navigation.ColumnDefinitions.Add(new ColumnDefinition());
                 Add(navigation, tab, 0, navigation.ColumnDefinitions.Count - 1);
             }
-            return new Border { Height = 46, CornerRadius = new CornerRadius(11), Background = Brush("Rail"),
-                Padding = new Thickness(4), Child = navigation };
+            var rail = new Border
+            {
+                Height = 46, CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(4), Child = navigation
+            };
+            rail.SetResourceReference(Border.BackgroundProperty, "Rail");
+            return rail;
         }
 
         private Border BuildEmptyPage()
@@ -146,7 +214,7 @@ namespace Vors
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            var title = Label("Все вкладки скрыты", 16, "Text", FontWeights.SemiBold);
+            var title = Label("Все вкладки скрыты", 16, "Text", FontWeights.Bold);
             title.HorizontalAlignment = HorizontalAlignment.Center;
             title.Margin = new Thickness(0, 0, 0, 12);
             content.Children.Add(title);
@@ -158,8 +226,8 @@ namespace Vors
         {
             var rows = RowGrid(29, 26, 27, 8, 36, double.NaN);
             var top = Columns(double.NaN, 96);
-            Add(top, Label("Системный звук", 16, "Text", FontWeights.SemiBold), 0, 0);
-            volumeValue = Label("—", 24, "Accent", FontWeights.SemiBold);
+            Add(top, Label("Системный звук", 16, "Text", FontWeights.Bold), 0, 0);
+            volumeValue = Label("—", 24, "Accent", FontWeights.Bold);
             volumeValue.HorizontalAlignment = HorizontalAlignment.Right;
             Add(top, volumeValue, 0, 1);
             Add(rows, top, 0);
@@ -178,13 +246,16 @@ namespace Vors
         {
             var rows = RowGrid(29, 6, 28, 6, 30, 4, double.NaN);
             var top = Columns(double.NaN, 96);
-            Add(top, Label("Яркость дисплея", 16, "Text", FontWeights.SemiBold), 0, 0);
-            brightnessValue = Label("—", 24, "Accent", FontWeights.SemiBold);
+            Add(top, Label("Яркость дисплея", 16, "Text", FontWeights.Bold), 0, 0);
+            brightnessValue = Label("—", 24, "Accent", FontWeights.Bold);
             brightnessValue.HorizontalAlignment = HorizontalAlignment.Right;
             Add(top, brightnessValue, 0, 1);
             Add(rows, top, 0);
-            monitorPicker = new ComboBox { Style = ThemeStyle("MonitorPicker"), Visibility = Visibility.Collapsed,
-                MaxWidth = 304, MinWidth = 144, HorizontalAlignment = HorizontalAlignment.Left };
+            monitorPicker = new ComboBox
+            {
+                Style = ThemeStyle("MonitorPicker"), Visibility = Visibility.Collapsed,
+                MaxWidth = 304, MinWidth = 144, HorizontalAlignment = HorizontalAlignment.Left
+            };
             AutomationProperties.SetName(monitorPicker, "Дисплей");
             monitorPicker.SelectionChanged += (sender, e) => SelectMonitor();
             Add(rows, monitorPicker, 2);
@@ -194,10 +265,7 @@ namespace Vors
             {
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
-                    var selected = monitorPicker.SelectedItem as BrightnessDisplay;
                     if (pendingDisplay != null) CommitBrightness();
-                    else if (selected != null && brightnessValue.Text != selected.Level + "%")
-                        RefreshBrightness();
                 }));
             };
             Add(rows, brightnessSlider, 4);
@@ -211,7 +279,7 @@ namespace Vors
         private Border BuildCapture()
         {
             var rows = RowGrid(22, 4, double.NaN, 5, 32, 16);
-            Add(rows, Label("Снимок экрана", 16, "Text", FontWeights.SemiBold), 0);
+            Add(rows, Label("Снимок экрана", 16, "Text", FontWeights.Bold), 0);
             captureChoices = RowGrid(34, 4, 34);
             Add(captureChoices, CaptureOption("Region", "Выбрать область", "Выделить мышью", () => StartCapture(true)), 0);
             Add(captureChoices, CaptureOption("Screen", "Весь экран", "Все подключённые мониторы", () => StartCapture(false)), 2);
@@ -221,10 +289,11 @@ namespace Vors
             var summary = Columns(87, double.NaN, 35);
             var thumbnail = new Border
             {
-                CornerRadius = new CornerRadius(7), Background = Brush("Rail"),
-                BorderBrush = Brush("Stroke"), BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(7), BorderThickness = new Thickness(1),
                 Padding = new Thickness(3)
             };
+            thumbnail.SetResourceReference(Border.BackgroundProperty, "Rail");
+            thumbnail.SetResourceReference(Border.BorderBrushProperty, "Stroke");
             preview = new Image { Stretch = Stretch.Uniform };
             RenderOptions.SetBitmapScalingMode(preview, BitmapScalingMode.HighQuality);
             AutomationProperties.SetName(preview, "Предпросмотр снимка");
@@ -249,9 +318,9 @@ namespace Vors
             Add(captureResult, summary, 0);
             var actions = Columns(double.NaN, 6, double.NaN);
             var copy = MakeButton("В буфер", CopyScreenshot);
-            copy.Background = Brush("Accent");
-            copy.Foreground = Brush("Rail");
-            copy.Content = ActionContent("Copy", "В буфер", "Rail");
+            copy.SetResourceReference(Control.BackgroundProperty, "Accent");
+            copy.SetResourceReference(Control.ForegroundProperty, "AccentText");
+            copy.Content = ActionContent("Copy", "В буфер", "AccentText");
             var save = MakeButton("Сохранить PNG", SaveScreenshot);
             save.Content = ActionContent("Save", "Сохранить PNG");
             Add(actions, copy, 0, 0);
@@ -289,26 +358,22 @@ namespace Vors
         {
             shortcutRows = new StackPanel();
             var layout = RowGrid(25, double.NaN);
-            Add(layout, Label("Горячие клавиши", 16, "Text", FontWeights.SemiBold), 0);
+            Add(layout, Label("Горячие клавиши", 16, "Text", FontWeights.Bold), 0);
             Add(layout, shortcutRows, 1);
             return Card(layout);
         }
 
         private Grid BuildFooter()
         {
-            var footer = Columns(double.NaN, double.NaN);
+            var footer = Columns(double.NaN);
             shortcutButton = MakeButton("Горячие клавиши", () =>
                 ShowSection(section == Section.Shortcuts ? previousSection : Section.Shortcuts));
             shortcutButton.Content = ActionContent("Keyboard", "Горячие клавиши", "Muted");
-            shortcutButton.Background = System.Windows.Media.Brushes.Transparent;
+            shortcutButton.Background = Brushes.Transparent;
             shortcutButton.HorizontalAlignment = HorizontalAlignment.Left;
             shortcutButton.Padding = new Thickness(5, 0, 7, 0);
             shortcutButton.FontSize = 12;
             Add(footer, shortcutButton, 0, 0);
-            escapeHint = Label("", 11, "Muted");
-            escapeHint.HorizontalAlignment = HorizontalAlignment.Right;
-            escapeHint.Margin = new Thickness(0, 0, 4, 0);
-            Add(footer, escapeHint, 0, 1);
             return footer;
         }
 
@@ -328,8 +393,9 @@ namespace Vors
                 navigation.ColumnDefinitions[index].Width = visible ? new GridLength(weight, GridUnitType.Star) : new GridLength(0);
                 bool selected = section == definition.Section;
                 string color = selected ? "Accent" : "Muted";
-                tab.Background = selected ? Brush("AccentDark") : System.Windows.Media.Brushes.Transparent;
-                tab.Foreground = Brush(color);
+                if (selected) tab.SetResourceReference(Control.BackgroundProperty, "AccentDark");
+                else tab.Background = Brushes.Transparent;
+                tab.SetResourceReference(Control.ForegroundProperty, color);
                 switch (preferences.TabDisplay)
                 {
                     case TabDisplay.IconsOnly:
@@ -341,7 +407,7 @@ namespace Vors
                     default:
                         var tabContent = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
                         tabContent.Children.Add(Glyph(definition.Glyph, color, 15));
-                        var title = Label(definition.Title, tab.FontSize, color);
+                        var title = Label(definition.Title, tab.FontSize, color, FontWeights.SemiBold);
                         title.Margin = new Thickness(0, 2, 0, 0);
                         title.HorizontalAlignment = HorizontalAlignment.Center;
                         tabContent.Children.Add(title);
@@ -354,7 +420,6 @@ namespace Vors
                 ? ActionContent("ChevronBack", "К панели", "Accent")
                 : ActionContent("Keyboard", "Горячие клавиши", "Muted");
             AutomationProperties.SetName(shortcutButton, section == Section.Shortcuts ? "К панели" : "Горячие клавиши");
-            escapeHint.Text = section == Section.Shortcuts ? "Esc · назад" : "Esc · скрыть";
         }
 
         private void PopulateShortcuts()
@@ -391,17 +456,21 @@ namespace Vors
         private void CaptureMessage(string text, bool error = false)
         {
             captureStatus.Text = text;
-            captureStatus.Foreground = Brush(error ? "Danger" : "Accent");
+            captureStatus.SetResourceReference(TextBlock.ForegroundProperty, error ? "Danger" : "Accent");
         }
 
         private static Border Card(UIElement child)
         {
-            return new Border
+            var card = new Border
             {
-                CornerRadius = new CornerRadius(13), Background = Brush("Surface"),
-                BorderBrush = Brush("Stroke"), BorderThickness = new Thickness(1),
-                Padding = new Thickness(13, 10, 13, 8), Child = child
+                CornerRadius = new CornerRadius(14),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(13, 10, 13, 8),
+                Child = child
             };
+            card.SetResourceReference(Border.BackgroundProperty, "Surface");
+            card.SetResourceReference(Border.BorderBrushProperty, "Stroke");
+            return card;
         }
 
         private static Slider MakeSlider(string title, Action<int> change)
@@ -414,8 +483,11 @@ namespace Vors
 
         private static Button MakeButton(string title, Action action, double height = double.NaN)
         {
-            var button = new Button { Style = ThemeStyle("Button"), Height = height, Content = title,
-                VerticalContentAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Center };
+            var button = new Button
+            {
+                Style = ThemeStyle("Button"), Height = height, Content = title,
+                VerticalContentAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Center
+            };
             button.Click += (sender, e) => action();
             AutomationProperties.SetName(button, title);
             return button;
@@ -423,11 +495,13 @@ namespace Vors
 
         private static TextBlock Label(string text, double size, string color, FontWeight? weight = null)
         {
-            return new TextBlock
+            var label = new TextBlock
             {
                 Text = text, FontSize = size, FontWeight = weight ?? FontWeights.Normal,
-                Foreground = Brush(color), VerticalAlignment = VerticalAlignment.Center
+                VerticalAlignment = VerticalAlignment.Center
             };
+            label.SetResourceReference(TextBlock.ForegroundProperty, color);
+            return label;
         }
 
         private static StackPanel ActionContent(string glyph, string text, string color = "Text")
@@ -436,7 +510,9 @@ namespace Vors
             var symbol = Glyph(glyph, color, 16);
             symbol.Margin = new Thickness(0, 0, 7, 0);
             row.Children.Add(symbol);
-            row.Children.Add(new TextBlock { Text = text, Foreground = Brush(color), VerticalAlignment = VerticalAlignment.Center });
+            var label = new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center };
+            label.SetResourceReference(TextBlock.ForegroundProperty, color);
+            row.Children.Add(label);
             return row;
         }
 
@@ -487,15 +563,19 @@ namespace Vors
         private static Viewbox Glyph(string name, string color, double size)
         {
             var canvas = new Canvas { Width = 24, Height = 24 };
-            canvas.Children.Add(new Path
+            var path = new Path
             {
-                Data = Icons[name], Stroke = Brush(color), StrokeThickness = 1.85,
+                Data = Icons[name], StrokeThickness = 1.85,
                 StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
                 StrokeLineJoin = PenLineJoin.Round
-            });
-            return new Viewbox { Width = size, Height = size, Child = canvas, HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+            };
+            path.SetResourceReference(Shape.StrokeProperty, color);
+            canvas.Children.Add(path);
+            return new Viewbox
+            {
+                Width = size, Height = size, Child = canvas, HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false
+            };
         }
-
     }
 }
