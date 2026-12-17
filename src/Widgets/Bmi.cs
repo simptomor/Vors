@@ -101,6 +101,7 @@ namespace Vors
                 var layout = RowGrid(34, 32, 34, 32, 35, 101, 28);
                 var weight = new Measurement(layout, 0, "Вес, кг", 35, 150, 70, 0.5);
                 var height = new Measurement(layout, 2, "Рост, см", 100, 210, 175, 1);
+                HasTemporaryData = () => weight.Field.Text != "70" || height.Field.Text != "175";
                 var hint = Label("", 12, "Muted");
                 hint.TextWrapping = TextWrapping.Wrap;
                 hint.TextAlignment = TextAlignment.Center;

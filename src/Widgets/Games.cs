@@ -134,6 +134,7 @@ namespace Vors
             private FrameworkElement Puzzle()
             {
                 var game = new Fifteen();
+                HasTemporaryData = () => !game.Solved && game.Moves > 0;
                 var status = Label("", 13, "Text", FontWeights.SemiBold);
                 var layout = RowGrid(240, 40);
                 var actions = Columns(double.NaN, 122);
@@ -171,6 +172,7 @@ namespace Vors
                 var reply = new DispatcherTimer();
                 Closed += (s, e) => reply.Stop();
                 bool over = false;
+                HasTemporaryData = () => tournament != null || (!over && cells.Any(mark => mark != 0));
                 char turn = 'X';
                 Action<bool> render = null;
                 var grid = Board(3, i =>

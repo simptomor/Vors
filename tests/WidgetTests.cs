@@ -121,7 +121,18 @@ namespace Vors
         [STAThread]
         private static int Main(string[] args)
         {
+            if (args.Length == 2 && args[0] == "--restart")
+            {
+                var target = Program.RestartSection(args);
+                using (var mutex = System.Threading.Mutex.OpenExisting(RestartMutex))
+                {
+                    if (target != Section.Widgets || !Program.AcquireInstance(mutex, target)) return 1;
+                    mutex.ReleaseMutex();
+                    return 0;
+                }
+            }
             TestGames();
+            TestExchange();
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Vors.Theme.xaml"))
                 app.Resources = (ResourceDictionary)XamlReader.Load(stream);
@@ -146,6 +157,98 @@ namespace Vors
             }
         }
 
+        private static readonly string RestartMutex = "Local\\" + Path.GetFileName(Assembly.GetExecutingAssembly().Location);
+        private static ExchangeRates sample, live;
+
+        private static void TestExchange()
+        {
+            sample = ExchangeRates.Parse(@"{""date"":""2026-01-02"",""checkedAt"":1767312000,
+                ""rates"":{""RUB"":1,""USD"":80,""GEL"":30,""BYN"":25,""EUR"":90},
+                ""frank"":{""EUR"":[1.1,""2026-01-02"",1767312000],""XAU"":[0.00025,""2026-01-02"",1767312000]},
+                ""coins"":{""BTC"":[90000,1767312000,1767312000],""TON"":[2,1767312000,1767312000]},
+                ""goods"":{""WTI"":[70,""2026-01-02"",1767312000]}}");
+            Check(sample.ConvertAmount(1, "GEL", "USD") == 0.375m && sample.Rubles["EUR"] == 90 &&
+                sample.Rubles["XAU"] == 320000 && sample.Rubles["XAUG"] == 320000 / 31.1034768m &&
+                sample.Rubles["GRAM"] == 160 && sample.Rubles["WTI"] == 5600 && sample.Rubles["BTC"] == 7200000 &&
+                sample.ConvertAmount(120, "RUB", "XYZ") == null, "Cross rates and priority");
+            decimal? amount;
+            Check(ExchangeRates.ReadAmount("1 234,56", out amount) && amount == 1234.56m &&
+                !ExchangeRates.ReadAmount("-3", out amount) && !ExchangeRates.ReadAmount("1,2.3", out amount) &&
+                ExchangeRates.Format(0.375m, "USD", false) == "0,38" &&
+                ExchangeRates.Format(0.000123456m, "USD", false) == "0,00012346" &&
+                ExchangeRates.Format(1.234567m, "BTC", false) == "1,2346", "Amounts and rounding");
+            if (Environment.GetEnvironmentVariable("VORS_TEST_RATES") == "1")
+            {
+                live = ExchangeRates.Download();
+                Console.WriteLine("OK: live feed {0}, {1} quotes, 120 RUB = {2} GEL", live.Date, live.Rubles.Count,
+                    ExchangeRates.Format(live.ConvertAmount(120, "RUB", "GEL"), "GEL", false));
+                Check(live.Rubles.Count > 150 && live.Rubles.ContainsKey("BTC"), "Live feed");
+            }
+        }
+
+        private static void TestRestart(MainWindow panel)
+        {
+            System.Diagnostics.Process child = null;
+            panel.RestartRequested += section => child = Program.StartReplacement(section);
+            using (var mutex = new System.Threading.Mutex(true, RestartMutex))
+            {
+                var header = (Grid)((Grid)panel.panelRoot.Child).Children[0];
+                Click(header.Children[2]);
+                Check(child != null && !child.WaitForExit(350), "Replacement must wait for old instance");
+                mutex.ReleaseMutex();
+                using (child) Check(child.WaitForExit(5000) && child.ExitCode == 0, "Restart with selected tab");
+            }
+            Console.WriteLine("OK: restart button, process handoff, selected tab");
+        }
+
+        private static async Task TestConverter(MainWindow panel, string temp)
+        {
+            var root = (Grid)Body(panel, "Exchange");
+            var main = (StackPanel)root.Children[0];
+            var rows = (StackPanel)main.Children[0];
+            var buttons = (Grid)main.Children[1];
+            Func<int, TextBox> input = i => (TextBox)((Border)((Grid)rows.Children[i]).Children[1]).Child;
+            Check(input(0).Text == "120" && input(1).Text == "1,5" && input(2).Text == "4", "Default rates");
+            input(2).Text = "1";
+            Check(input(1).Text == "0,38" && input(0).Text == "30", "Edit GEL");
+            Action<string> select = code => {
+                var picker = (Grid)root.Children[1];
+                ((TextBox)picker.Children[0]).Text = code;
+                var list = (StackPanel)((ScrollViewer)picker.Children[2]).Content;
+                Click(list.Children[0]);
+            };
+            Click(((Grid)rows.Children[0]).Children[0]);
+            select("USD");
+            Check(input(0).Text == "0,38" && input(1).Text == "30", "Swap rows");
+            foreach (string code in new[] { "EUR", "BTC", "WTI" }) { Click(buttons.Children[0]); select(code); }
+            Check(rows.Children.Count == 7 && !buttons.Children[0].IsEnabled && input(4).Text == "0,33", "Add up to seven");
+            Click(((Grid)rows.Children[2]).Children[0]);
+            select("GRAM");
+            Check(input(1).Text == "30" && input(2).Text == "0,1875", "Unrounded replacement");
+            input(1).Text = "120";
+            panel.getRates = () => { throw new IOException(); };
+            Click(buttons.Children[2]);
+            await Task.Delay(250);
+            Check(((TextBlock)buttons.Children[1]).Text.Contains("Из кэша") && input(0).Text == "1,5", "Offline");
+            Render(panel.widgets.Single(w => w.Key == "Exchange").Window, temp, "Currencies");
+            if (live != null)
+            {
+                panel.getRates = () => live;
+                Click(buttons.Children[2]);
+                await Task.Delay(250);
+                Check(input(0).Text == ExchangeRates.Format(120 / live.Rubles["USD"], "USD", false), "Live display");
+                Render(panel.widgets.Single(w => w.Key == "Exchange").Window, temp, "Live");
+                Click(((Grid)rows.Children[1]).Children[0]);
+                await Task.Delay(150);
+                Render(panel.widgets.Single(w => w.Key == "Exchange").Window, temp, "Picker");
+                var picker = (Grid)root.Children[1];
+                Click(((Grid)picker.Children[3]).Children[0]);
+            }
+            Check(panel.widgetSettings.Currencies.SequenceEqual(new[] { "USD", "RUB", "GRAM", "BYN", "EUR", "BTC", "WTI" }),
+                "Converter order after edits");
+            Console.WriteLine("OK: currency editing, swaps, add, replace and offline mode");
+        }
+
         private static async Task TestWidgets(SmartPocket.PocketHost host, string temp, string docs)
         {
             string path = Path.Combine(temp, "panel.json");
@@ -153,15 +256,19 @@ namespace Vors
             File.WriteAllText(Path.Combine(temp, "2.jpg"), "invalid");
             File.Copy(Path.Combine(docs, "Pocket.png"), Path.Combine(temp, "3.png"));
             var panel = new MainWindow(host, path);
+            panel.getRates = () => sample;
             panel.widgetSettings.Folder = temp;
             panel.widgetSettings.Seconds = 5;
             panel.OpenPanel(Section.Widgets);
-            Check(panel.widgets.Count == 9 && panel.widgets.All(item => !item.Placement.Enabled), "Defaults");
+            TestRestart(panel);
+            Check(panel.widgets.Count == 10 && panel.widgets.All(item => !item.Placement.Enabled), "Defaults");
             foreach (var item in panel.widgets)
             {
                 item.Switch.IsChecked = true;
                 item.Switch.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                 Check(item.Window != null && item.Window.IsVisible && !item.Window.Topmost && !item.Window.ShowInTaskbar, item.Key);
+                // Prevent a click on the desktop from changing the fixture during the timed tests.
+                if (item.Key == "Exchange") item.Window.IsHitTestVisible = false;
             }
             panel.ArrangeWidgets();
             await Task.Delay(600);
@@ -180,6 +287,7 @@ namespace Vors
             Click(((Grid)photo.Children[1]).Children[3]);
             await Task.Delay(400);
             Check((string)image.ToolTip == "1.png", "Slideshow loop");
+            await TestConverter(panel, temp);
             TestBmi(panel, temp);
             await TestStopwatch(panel, temp);
             var timer = (Grid)Body(panel, "Timer");
@@ -214,7 +322,10 @@ namespace Vors
             foreach (var item in panel.widgets) item.Window.Close();
             panel.Close();
             var restored = new MainWindow(host, path);
+            restored.getRates = () => { throw new IOException(); };
             restored.RestoreWidgets();
+            Check(restored.widgetSettings.Currencies.Length == 7 && restored.widgetSettings.Currencies[0] == "USD",
+                "Restore converter order");
             Check(restored.widgets.All(item => item.Window != null) &&
                 positions.SequenceEqual(restored.widgets.Select(item => item.Placement.X)), "Layout");
             Check(((TextBox)Body(restored, "Edit")).Text == "Проверка", "Note");

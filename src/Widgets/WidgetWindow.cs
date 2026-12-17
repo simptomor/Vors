@@ -23,6 +23,7 @@ namespace Vors
             private static readonly IntPtr Bottom = new IntPtr(1);
             private IntPtr handle;
             private bool closed;
+            internal Func<bool> HasTemporaryData = () => false;
 
             public WidgetWindow(MainWindow panel, WidgetEntry entry)
             {
@@ -64,6 +65,7 @@ namespace Vors
                 switch (entry.Key)
                 {
                     case "Clock": layout.Children.Add(Clock()); break;
+                    case "Exchange": layout.Children.Add(CurrencyConverter()); break;
                     case "Photo": layout.Children.Add(Photo()); break;
                     case "Puzzle": layout.Children.Add(Puzzle()); break;
                     case "Crosses": layout.Children.Add(Crosses()); break;

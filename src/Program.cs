@@ -12,7 +12,7 @@ using Forms = System.Windows.Forms;
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 [assembly: AssemblyTitle("Vors")]
 [assembly: AssemblyDescription("Быстрые настройки для Windows")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
 
 namespace Vors
 {
@@ -22,12 +22,14 @@ namespace Vors
         private static void Main(string[] args)
         {
             bool edit = Array.IndexOf(args, "--edit") >= 0;
+            Section? restart = RestartSection(args);
             using (var reopen = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\Vors.Show"))
             using (var instance = new Mutex(false, @"Local\Vors.Instance"))
             {
                 try
                 {
-                    if (!instance.WaitOne(0))
+                    // The replacement starts before the old tray releases its hotkeys and mutex.
+                    if (!AcquireInstance(instance, restart))
                     {
                         if (edit) RequestPocketEditor();
                         else reopen.Set();
@@ -51,7 +53,7 @@ namespace Vors
                         try
                         {
                             if (edit) RequestPocketEditor();
-                            else tray.Open(Array.IndexOf(args, "--widgets") >= 0 ? (Section?)Section.Widgets : null);
+                            else tray.Open(restart ?? (Array.IndexOf(args, "--widgets") >= 0 ? (Section?)Section.Widgets : null));
                             app.Run();
                         }
                         finally { listener.Unregister(null); }
@@ -63,6 +65,26 @@ namespace Vors
                 }
                 finally { instance.ReleaseMutex(); }
             }
+        }
+
+        internal static bool AcquireInstance(Mutex instance, Section? restart)
+        {
+            return instance.WaitOne(restart.HasValue ? 15000 : 0);
+        }
+
+        internal static Section? RestartSection(string[] args)
+        {
+            Section target;
+            if (args.Length != 2 || args[0] != "--restart" || !Enum.TryParse(args[1], out target)
+                || !Enum.IsDefined(typeof(Section), target)) return null;
+            return target;
+        }
+
+        internal static System.Diagnostics.Process StartReplacement(Section target)
+        {
+            var start = new System.Diagnostics.ProcessStartInfo(Assembly.GetExecutingAssembly().Location,
+                "--restart " + target) { UseShellExecute = false, WorkingDirectory = AppDomain.CurrentDomain.BaseDirectory };
+            return System.Diagnostics.Process.Start(start);
         }
 
         private static void RequestPocketEditor()
@@ -115,6 +137,12 @@ namespace Vors
         {
             pocket = new SmartPocket.PocketHost(app.Dispatcher);
             window = new MainWindow(pocket);
+            window.RestartRequested += target =>
+            {
+                using (Program.StartReplacement(target)) { }
+                window.AllowClose();
+                app.Shutdown();
+            };
             app.MainWindow = window;
             app.SessionEnding += (sender, e) => window.AllowClose();
             window.RestoreWidgets();
@@ -149,6 +177,7 @@ namespace Vors
             menu.Items.Add("Виджеты", null, (sender, e) => Open(Section.Widgets));
             menu.Items.Add(new Forms.ToolStripSeparator());
             menu.Items.Add("Настройки Vors…", null, (sender, e) => window.OpenSettings());
+            menu.Items.Add("Перезапустить Vors", null, (sender, e) => window.RequestRestart());
             menu.Items.Add("Выход", null, (sender, e) =>
             {
                 if (window.IsBusy) return;

@@ -34,6 +34,7 @@ $arguments = @(
     "/win32icon:$source\Vors.ico",
     "/resource:$source\Vors.ico,Vors.ico",
     "/resource:$source\Theme.xaml,Vors.Theme.xaml",
+    "/resource:$source\Widgets\Currencies.txt,Vors.Currencies.txt",
     "/resource:$PSScriptRoot\THIRD-PARTY-NOTICES.txt,Vors.Notices.txt"
 )
 if ($TestWidgets) { $arguments += '/main:Vors.MainWindow', "$PSScriptRoot\tests\WidgetTests.cs" }

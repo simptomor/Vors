@@ -117,6 +117,7 @@ namespace Vors
             {
                 var layout = RowGrid(56, 38, 29, 24, 24, 24);
                 var watch = new Stopwatch();
+                HasTemporaryData = () => watch.IsRunning || watch.ElapsedTicks > 0;
                 var display = Center("00:00,00", 34, "Text");
                 Add(layout, new Viewbox { Child = display, StretchDirection = StretchDirection.DownOnly }, 0);
                 var controls = Columns(double.NaN, 6, double.NaN, 6, double.NaN);
@@ -177,6 +178,7 @@ namespace Vors
                 var watch = new Stopwatch();
                 int minutes = 5;
                 bool done = false;
+                HasTemporaryData = () => !done && (watch.IsRunning || watch.ElapsedTicks > 0);
                 Action toggleTimer = null;
                 var toggle = MakeButton("Старт", () => toggleTimer(), 32);
                 Action update = () =>

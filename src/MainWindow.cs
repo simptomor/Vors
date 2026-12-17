@@ -23,7 +23,7 @@ namespace Vors
         private const int PanelHeight = 342;
         private static int SectionHeight(Section value)
         {
-            if (value == Section.Widgets) return 680;
+            if (value == Section.Widgets) return 736;
             return value == Section.Pocket ? 408 : PanelHeight;
         }
 
@@ -47,6 +47,8 @@ namespace Vors
         private bool screenshotIsRegion;
         private WebcamWindow webcamWindow;
         private Window settingsWindow;
+        internal event Action<Section> RestartRequested;
+        private bool restarting;
 
         public MainWindow(SmartPocket.PocketHost pocket) : this(pocket, PanelPreferences.FilePath) { }
 
@@ -77,6 +79,12 @@ namespace Vors
             };
             PreviewKeyDown += (sender, e) =>
             {
+                if (e.Key == Key.F5 && Keyboard.Modifiers == ModifierKeys.None)
+                {
+                    e.Handled = true;
+                    if (!e.IsRepeat) RequestRestart();
+                    return;
+                }
                 if (e.Key != Key.Escape || busy || monitorPicker.IsDropDownOpen) return;
                 if (section == Section.Shortcuts) ShowSection(previousSection);
                 else HidePanel();
@@ -86,6 +94,40 @@ namespace Vors
 
         public bool IsBusy { get { return busy || (webcamWindow != null && webcamWindow.IsRecording); } }
         public void AllowClose() { canClose = true; }
+
+        internal void RequestRestart()
+        {
+            if (restarting || canClose || RestartRequested == null || ActivateSettings()) return;
+            restarting = true;
+            try
+            {
+                if (IsBusy || Forms.Application.OpenForms.Count != 0)
+                {
+                    MessageBox.Show("Сначала завершите запись или захват экрана и закройте окна редактора и настроек.",
+                        "Перезапуск Vors", MessageBoxButton.OK, MessageBoxImage.Information);
+                    return;
+                }
+                var reset = widgets.Where(w => w.Window != null && w.Window.HasTemporaryData())
+                    .Select(w => w.Title).ToList();
+                if (screenshot != null) reset.Add("Предпросмотр снимка");
+                if (reset.Count > 0 && MessageBox.Show("При перезапуске сбросятся данные в следующих окнах\n\n" +
+                    String.Join("\n", reset) + "\n\nПерезапустить Vors?", "Перезапуск Vors",
+                    MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+                if (!SaveWidgets())
+                {
+                    MessageBox.Show("Не удалось сохранить виджеты. Vors продолжит работу.", "Перезапуск Vors",
+                        MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                RestartRequested(section == Section.Shortcuts ? previousSection : section);
+            }
+            catch (Win32Exception error)
+            {
+                MessageBox.Show("Не удалось запустить Vors. " + error.Message, "Перезапуск Vors",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally { restarting = false; }
+        }
 
         public void SetShortcuts(List<Shortcut> value)
         {

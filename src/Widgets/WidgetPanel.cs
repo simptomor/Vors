@@ -23,6 +23,7 @@ namespace Vors
     {
         public Dictionary<string, WidgetPlacement> Positions { get; set; }
         public string Note { get; set; }
+        public string[] Currencies { get; set; }
         public string Folder { get; set; }
         public int Seconds { get; set; }
         public bool CrossesMuted { get; set; }
@@ -103,6 +104,7 @@ namespace Vors
 
             var list = new StackPanel();
             AddWidget(list, "Clock", "Часы", "Время с секундами и дата", "#3276CC");
+            AddWidget(list, "Exchange", "Конвертер валют", "До семи валют, криптовалюты и сырьё", "#21785C");
             AddWidget(list, "Photo", "Фоторамка", "Слайд-шоу из папки", "#B44579");
             AddWidget(list, "Puzzle", "Пятнашки", "Поле 4 × 4 и счётчик ходов", "#7458CB");
             AddWidget(list, "Crosses", "Крестики-нолики", "Турнир, с компьютером или вдвоём", "#00877F");
@@ -203,18 +205,19 @@ namespace Vors
             widgetCount.Text = "На рабочем столе · " + widgets.Count(item => item.Placement.Enabled);
         }
 
-        private void SaveWidgets()
+        private bool SaveWidgets()
         {
             noteSave.Stop();
             try
             {
                 PreferencesFile.Write(widgetPath, widgetSettings);
                 UpdateWidgetCount();
-                return;
+                return true;
             }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
             widgetCount.Text = "Не удалось сохранить";
+            return false;
         }
     }
 }

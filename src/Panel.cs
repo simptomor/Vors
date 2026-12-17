@@ -155,7 +155,7 @@ namespace Vors
 
         private Grid BuildHeader()
         {
-            var header = Columns(40, double.NaN, 36, 34);
+            var header = Columns(40, double.NaN, 36, 36, 34);
             var logo = new Border
             {
                 Width = 36, Height = 36, VerticalAlignment = VerticalAlignment.Center,
@@ -170,19 +170,26 @@ namespace Vors
             title.Margin = new Thickness(8, 0, 0, 0);
             Add(header, title, 0, 1);
 
+            var restart = MakeButton("Перезапустить Vors", RequestRestart, 32);
+            restart.Content = Glyph("Restart", "Muted", 18);
+            restart.ToolTip = "Перезапустить Vors (F5)";
+            restart.Background = Brushes.Transparent;
+            restart.Padding = new Thickness(0);
+            Add(header, restart, 0, 2);
+
             var settings = MakeButton("Настройки Vors", OpenSettings, 32);
             settings.Content = Glyph("Settings", "Muted", 18);
             settings.ToolTip = "Настройки Vors";
             settings.Background = Brushes.Transparent;
             settings.Padding = new Thickness(0);
-            Add(header, settings, 0, 2);
+            Add(header, settings, 0, 3);
 
             var close = MakeButton("Свернуть в трей", () => HidePanel(), 32);
             close.Content = Glyph("Close", "Muted", 15);
             close.ToolTip = "Свернуть в трей";
             close.Background = Brushes.Transparent;
             close.Padding = new Thickness(0);
-            Add(header, close, 0, 3);
+            Add(header, close, 0, 4);
             return header;
         }
 
@@ -549,6 +556,8 @@ namespace Vors
 
         private static readonly Dictionary<string, Geometry> Icons = new Dictionary<string, Geometry>
         {
+            { "Restart", Geometry.Parse("M21,4 V10 H15 M21,10 A9,9 0 1 0 20,16") },
+            { "Exchange", Geometry.Parse("M3,7 H21 L16,2 M21,17 H3 L8,22") },
             { "Bmi", Geometry.Parse("M5,3 H19 Q22,3 22,6 V18 Q22,21 19,21 H5 Q2,21 2,18 V6 Q2,3 5,3 Z M6,9 Q12,4 18,9 L15,13 Q12,11 9,13 Z M12,12 L14,9") },
             { "Stopwatch", Geometry.Parse("M21,14 A9,9 0 1 1 3,14 A9,9 0 1 1 21,14 M9,1 H15 M12,1 V5 M19,7 L21,5 M12,14 L16,10") },
             { "Widgets", Geometry.Parse("M3,3 H10 V10 H3 Z M14,3 H21 V10 H14 Z M3,14 H10 V21 H3 Z M14,14 H21 V21 H14 Z") },
